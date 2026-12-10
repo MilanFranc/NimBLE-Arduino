@@ -245,16 +245,43 @@ const NimBLERemoteService* NimBLERemoteCharacteristic::getRemoteService() const 
 bool NimBLERemoteCharacteristic::setNotify(uint16_t val, notify_callback notifyCallback, bool response) const {
     NIMBLE_LOGD(LOG_TAG, ">> setNotify()");
 
-    m_notifyCallback             = notifyCallback;
     NimBLERemoteDescriptor* desc = getDescriptor(NimBLEUUID((uint16_t)0x2902));
     if (desc == nullptr) {
-        NIMBLE_LOGW(LOG_TAG, "<< setNotify(): Callback set, CCCD not found");
-        return true;
+        NIMBLE_LOGW(LOG_TAG, "<< setNotify(): CCCD not found");
+        return false;
     }
 
+    notify_callback previous = m_notifyCallback;
+    m_notifyCallback = notifyCallback;
+
     NIMBLE_LOGD(LOG_TAG, "<< setNotify()");
-    return desc->writeValue(reinterpret_cast<uint8_t*>(&val), 2, response);
+    if (!desc->writeValue(reinterpret_cast<uint8_t*>(&val), 2, response)) {
+        m_notifyCallback = previous;  // restore on failure
+        return false;
+    }
+    return true;
 } // setNotify
+
+/**
+ * @brief Clear the local notify callback and disable notifications/indications on the remote characteristic.
+ * @param [in] response If write response required set this to true.
+ * @return false if writing to the descriptor failed.
+ * @details The local callback is cleared before the CCCD write so teardown remains safe even if the write fails.
+ */
+bool NimBLERemoteCharacteristic::clearNotify(bool response) const {
+    NIMBLE_LOGD(LOG_TAG, ">> clearNotify()");
+    m_notifyCallback = nullptr;
+
+    NimBLERemoteDescriptor* desc = getDescriptor(NimBLEUUID((uint16_t)0x2902));
+    if (desc == nullptr) {
+        NIMBLE_LOGW(LOG_TAG, "<< clearNotify(): CCCD not found");
+        return false;
+    }
+
+    NIMBLE_LOGD(LOG_TAG, "<< clearNotify()");
+    uint16_t val = 0x0000;
+    return desc->writeValue(reinterpret_cast<uint8_t*>(&val), 2, response);
+} // clearNotify
 
 /**
  * @brief Subscribe for notifications or indications.
@@ -274,7 +301,7 @@ bool NimBLERemoteCharacteristic::subscribe(bool notifications, notify_callback n
  * @return false if writing to the descriptor failed.
  */
 bool NimBLERemoteCharacteristic::unsubscribe(bool response) const {
-    return setNotify(0x00, nullptr, response);
+    return clearNotify(response);
 } // unsubscribe
 
 /**
